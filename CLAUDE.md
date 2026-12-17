@@ -82,6 +82,8 @@ Single HTML file with inline CSS and JS (~467 lines). No framework, no build ste
 
 State persisted via `localStorage` (theme, map center/zoom) and URL hash (selected node, e.g. `#!deadbeef`).
 
+Antenna overlay: after each `nodes.json` refresh the page fetches `/api/antennas` once (Nginx proxies `/api/` to the Meshhessen MQTT-Webadmin, see `configs/nginx-http.conf`). The response lists antenna data for gateways and for any other node with an entry (maintained via Hessenbot or by an admin); entries are matched to map nodes by node ID. If that endpoint is unavailable, the page falls back to one `/api/nodes/<id>/antenna` request per gateway. Edit `index.html.template` and `index.html` together — the latter is the same file with `SITE_TITLE`/`SITE_URL` substituted.
+
 ## Configuration
 
 Runtime config via environment variables (see `.env.sample`):
