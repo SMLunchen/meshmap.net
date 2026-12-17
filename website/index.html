@@ -260,8 +260,41 @@
   }
   const getAntennaRadius = antenna => {
     if (antenna.placement === 'indoor') return 5000
-    const g = parseFloat(antenna.gain)
-    return isNaN(g) ? 30000 : Math.min(30000, Math.max(5000, 5000 + g * 2500))
+    // no gain on record (optional for entries from the antenna registry): assume a stock 2 dBi antenna
+    const parsed = parseFloat(antenna.gain)
+    const g = isNaN(parsed) ? 2 : parsed
+    return Math.min(30000, Math.max(5000, 5000 + g * 2500))
+  }
+  // antenna data for all nodes in one request: gateway profiles plus entries maintained
+  // via Hessenbot or by an admin; falls back to one request per gateway while the backend
+  // does not offer /api/antennas yet
+  const fetchAntennaData = async data => {
+    const result = {}
+    try {
+      const r = await fetch('/api/antennas')
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      const {antennas} = await r.json()
+      if (!Array.isArray(antennas)) throw new Error('unexpected response')
+      antennas.forEach(({node_id, antenna}) => {
+        const nodeNum = parseInt(String(node_id).replace(/^!/, ''), 16)
+        if (antenna && data[nodeNum]) result[nodeNum] = antenna
+      })
+      return result
+    } catch(e) { console.warn('antenna list fetch failed, using per-gateway requests', e) }
+    await Promise.allSettled(
+      Object.entries(data)
+        .filter(([, n]) => n.lastMapReport)
+        .map(async ([nodeNum, node]) => {
+          const id = `!${Number(nodeNum).toString(16).padStart(8, '0')}`
+          try {
+            const r = await fetch(`/api/nodes/${id}/antenna`)
+            if (!r.ok) return
+            const {antenna} = await r.json()
+            if (antenna) result[nodeNum] = antenna
+          } catch(e) { console.warn('antenna fetch', id, e) }
+        })
+    )
+    return result
   }
   const createAntennaShape = (node, antenna) => {
     const lat = node.latitude / 10000000, lng = node.longitude / 10000000
@@ -725,21 +758,8 @@
     reactivate()
     currentRelations = relationsByNode
     redrawConnections()
-    // fetch antenna data for active gateways
-    antennaDataByNode = {}
-    await Promise.allSettled(
-      Object.entries(data)
-        .filter(([, n]) => n.lastMapReport)
-        .map(async ([nodeNum, node]) => {
-          const id = `!${Number(nodeNum).toString(16)}`
-          try {
-            const r = await fetch(`/api/nodes/${id}/antenna`)
-            if (!r.ok) return
-            const {antenna} = await r.json()
-            if (antenna) antennaDataByNode[nodeNum] = antenna
-          } catch(e) { console.warn('antenna fetch', id, e) }
-        })
-    )
+    // fetch antenna data (gateways and other nodes with an antenna entry)
+    antennaDataByNode = await fetchAntennaData(data)
     redrawAntennas()
     updateHeatmap()
   }
